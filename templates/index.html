@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Supply Chain Blockchain</title>
+<style>
+body { font-family: Arial, sans-serif; background:#f4f6fb; margin:0; padding:20px; }
+.container { max-width:1200px; margin:auto; background:#fff; padding:20px; border-radius:10px; box-shadow:0 6px 30px rgba(0,0,0,0.08);}
+h1 { text-align:center; margin-bottom:20px; }
+
+form { display:grid; grid-template-columns: repeat(auto-fit, minmax(160px,1fr)); gap:10px; margin-bottom:12px; }
+input, button { padding:10px; border-radius:6px; border:1px solid #ccc; }
+button { cursor:pointer; color:#fff; border:none; font-weight:bold; }
+.btn-add { background:#28a745; }
+.btn-tamper { background:#dc3545; }
+
+.row { display:flex; gap:10px; margin-bottom:12px; align-items:center; }
+.status { font-weight:bold; margin-top:8px; }
+.status.valid { color:green; } 
+.status.invalid { color:red; }
+
+/* Blockchain block styles */
+.blockchain { display:flex; flex-wrap:wrap; gap:10px; margin-top:20px; }
+.block { width:23%; background:#e0f7fa; padding:15px; border-radius:8px; box-shadow:0 4px 12px rgba(0,0,0,0.1); display:flex; flex-direction:column; justify-content:space-between; min-height:200px; word-wrap:break-word; font-size:13px; }
+.block.tampered { background:#ffdede; }
+.block.genesis { background:#c8e6c9; }
+
+/* Database table */
+table { width:100%; border-collapse:collapse; margin-top:20px; }
+th, td { padding:8px; border:1px solid #e0e0e0; font-size:13px; text-align:left; }
+th { background:#007bff; color:#fff; }
+</style>
+</head>
+<body>
+
+<div class="container">
+<h1>Supply Chain Blockchain</h1>
+
+<form id="productForm">
+  <input id="pid" placeholder="Product ID" required>
+  <input id="name" placeholder="Name" required>
+  <input id="manufacturer" placeholder="Manufacturer" required>
+  <input id="location" placeholder="Location" required>
+  <input id="date" type="date" required>
+  <button type="submit" class="btn-add">Add Product</button>
+</form>
+
+<div class="row">
+  <label>Tamper index: <input id="tamperIndex" type="number" min="1" value="2" style="width:80px;"></label>
+  <button onclick="tamper()" class="btn-tamper">Tamper Block</button>
+</div>
+
+<div id="status" class="status">Chain status: -</div>
+
+<h3>Database (Products)</h3>
+<table id="dbTable">
+  <thead><tr><th>ID</th><th>Product ID</th><th>Name</th><th>Manufacturer</th><th>Location</th><th>Date</th></tr></thead>
+  <tbody></tbody>
+</table>
+
+<h3>Blockchain</h3>
+<div class="blockchain" id="chainBlocks"></div>
+
+</div>
+
+<script>
+async function addProduct(e){
+  e.preventDefault();
+  const product = {
+    product_id: document.getElementById('pid').value,
+    name: document.getElementById('name').value,
+    manufacturer: document.getElementById('manufacturer').value,
+    location: document.getElementById('location').value,
+    date: document.getElementById('date').value
+  };
+  const res = await fetch('/add_product',{method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(product)});
+  const data = await res.json();
+  if(res.ok){ alert(data.message); document.getElementById('productForm').reset(); loadProducts(); loadChain(); }
+  else alert(data.error || 'Error adding');
+}
+
+document.getElementById('productForm').addEventListener('submit', addProduct);
+
+async function loadProducts(){
+  const res = await fetch('/products'); const rows = await res.json();
+  const tbody = document.querySelector('#dbTable tbody'); tbody.innerHTML='';
+  rows.forEach(r=>{
+    const tr=document.createElement('tr');
+    tr.innerHTML=`<td>${r.id}</td><td>${r.product_id}</td><td>${r.name}</td><td>${r.manufacturer}</td><td>${r.location}</td><td>${r.date}</td>`;
+    tbody.appendChild(tr);
+  });
+}
+
+async function loadChain(){
+  const res = await fetch('/chain'); const data = await res.json();
+  const container = document.getElementById('chainBlocks'); container.innerHTML='';
+  const tampered = data.tampered_indexes || [];
+
+  const statusEl = document.getElementById('status');
+  if(tampered.length===0){ statusEl.textContent='Chain status: VALID ✅'; statusEl.className='status valid'; }
+  else{ statusEl.textContent='Chain status: TAMPERED ❌ (from index '+tampered[0]+')'; statusEl.className='status invalid'; }
+
+  data.chain.forEach((b, idx)=>{
+    const div = document.createElement('div');
+    div.classList.add('block');
+    if(idx===0) div.classList.add('genesis');
+    if(tampered.includes(idx)) div.classList.add('tampered');
+
+    const ts = new Date(b.timestamp*1000).toLocaleString(); 
+    const pd = b.data||{};
+    div.innerHTML=`<strong>Block #${b.index}${idx===0 ? ' (Genesis)': ''}</strong><br>
+      <strong>Timestamp:</strong> ${ts}<br>
+      <strong>Product ID:</strong> ${pd.product_id||'-'}<br>
+      <strong>Name:</strong> ${pd.name||'-'}<br>
+      <strong>Manufacturer:</strong> ${pd.manufacturer||'-'}<br>
+      <strong>Location:</strong> ${pd.location||'-'}<br>
+      <strong>Date:</strong> ${pd.date||'-'}<br>
+      <strong>Prev Hash:</strong> ${b.previous_hash}<br>
+      <strong>Hash:</strong> ${b.hash}`;
+    container.appendChild(div);
+  });
+}
+
+async function tamper(){
+  const i=parseInt(document.getElementById('tamperIndex').value,10);
+  const res=await fetch('/tamper',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({index:i})});
+  const data=await res.json();
+  if(res.ok){ alert(data.message); loadChain(); loadProducts(); }
+  else alert(data.error || 'Tamper failed');
+}
+
+// initial load
+loadProducts(); loadChain();
+</script>
+
+</body>
+</html>
